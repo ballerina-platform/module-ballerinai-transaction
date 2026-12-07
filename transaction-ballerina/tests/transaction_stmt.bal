@@ -750,3 +750,51 @@ function testTypeNarrowingQueryWithTransaction() {
 
     test:assertEquals([2, 2], result);
 }
+
+@test:Config
+function testTrxInfoRemovedOnReturnAfterCommit() returns error? {
+    byte[] xid = check returnXidAfterCommit();
+    test:assertTrue(transactions:getInfo(xid) is (), "transaction info is retained after the function returned");
+}
+
+function returnXidAfterCommit() returns byte[]|error {
+    transaction {
+        byte[] xid = transactions:info().xid;
+        check commit;
+        return xid;
+    }
+}
+
+@test:Config
+function testTrxInfoRemovedOnFailAfterCommit() returns error? {
+    byte[] xid = [];
+    do {
+        transaction {
+            xid = transactions:info().xid;
+            check commit;
+            fail error("failure after commit");
+        }
+    } on fail error e {
+        test:assertEquals(e.message(), "failure after commit");
+    }
+    test:assertTrue(transactions:getInfo(xid) is (), "transaction info is retained after the failure");
+}
+
+@test:Config
+function testTrxInfoRemovedOnLoopExitAfterCommit() returns error? {
+    byte[][] xids = [];
+    foreach int i in 0 ..< 3 {
+        transaction {
+            xids.push(transactions:info().xid);
+            check commit;
+            if i < 2 {
+                continue;
+            }
+            break;
+        }
+    }
+    test:assertEquals(xids.length(), 3);
+    foreach byte[] xid in xids {
+        test:assertTrue(transactions:getInfo(xid) is (), "transaction info is retained after leaving the loop");
+    }
+}

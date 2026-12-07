@@ -449,3 +449,47 @@ function nestedTrxWithRollbackHandlers() {
             }
      }
 }
+
+@test:Config
+function testFailAfterInnerCommitWithNestedTransactions() returns error? {
+    string str = "";
+    byte[] outerXid = [];
+    transaction {
+        outerXid = transactions:info().xid;
+        transaction {
+            check commit;
+            str += "inner committed";
+            fail error("failure after inner commit");
+        } on fail error e {
+            str += " -> " + e.message();
+        }
+        test:assertEquals(transactions:info().xid, outerXid);
+        check commit;
+        str += " -> outer committed";
+    }
+    test:assertEquals(str, "inner committed -> failure after inner commit -> outer committed");
+    test:assertTrue(transactions:getInfo(outerXid) is ());
+}
+
+@test:Config
+function testPanicAfterInnerCommitWithNestedTransactions() returns error? {
+    string str = "";
+    byte[] outerXid = [];
+    transaction {
+        outerXid = transactions:info().xid;
+        error? res = trap panicAfterInnerCommit();
+        str += res is error ? res.message() : "no panic";
+        test:assertEquals(transactions:info().xid, outerXid);
+        check commit;
+        str += " -> outer committed";
+    }
+    test:assertEquals(str, "panic after inner commit -> outer committed");
+    test:assertTrue(transactions:getInfo(outerXid) is ());
+}
+
+function panicAfterInnerCommit() {
+    transaction {
+        checkpanic commit;
+        panic error("panic after inner commit");
+    }
+}
